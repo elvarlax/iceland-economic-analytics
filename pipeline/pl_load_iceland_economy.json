@@ -7,7 +7,7 @@
                 "type": "TridentNotebook",
                 "dependsOn": [],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 0,
                     "retryIntervalInSeconds": 30,
                     "secureOutput": false,
@@ -31,7 +31,7 @@
                     }
                 ],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 1,
                     "retryIntervalInSeconds": 60,
                     "secureOutput": false,
@@ -64,7 +64,7 @@
                     }
                 ],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 1,
                     "retryIntervalInSeconds": 60,
                     "secureOutput": false,
@@ -97,7 +97,7 @@
                     }
                 ],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 0,
                     "retryIntervalInSeconds": 30,
                     "secureOutput": false,
@@ -121,7 +121,7 @@
                     }
                 ],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 0,
                     "retryIntervalInSeconds": 30,
                     "secureOutput": false,
@@ -145,7 +145,7 @@
                     }
                 ],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 0,
                     "retryIntervalInSeconds": 30,
                     "secureOutput": false,
@@ -181,7 +181,7 @@
                     }
                 ],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 0,
                     "retryIntervalInSeconds": 30,
                     "secureOutput": false,
@@ -216,7 +216,7 @@
                     }
                 ],
                 "policy": {
-                    "timeout": "0.12:00:00",
+                    "timeout": "0.01:00:00",
                     "retry": 0,
                     "retryIntervalInSeconds": 30,
                     "secureOutput": false,
@@ -229,6 +229,25 @@
                 },
                 "externalReferences": {
                     "connection": "<connection-id>"
+                }
+            },
+            {
+                "name": "fail_run",
+                "type": "Fail",
+                "dependsOn": [
+                    {
+                        "activity": "alert_on_failure",
+                        "dependencyConditions": [
+                            "Completed"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "message": {
+                        "value": "@concat('gold_load failed or was skipped. Run ID: ', pipeline().RunId, '. See Monitor and gold.dq_logs.')",
+                        "type": "Expression"
+                    },
+                    "errorCode": "500"
                 }
             }
         ],

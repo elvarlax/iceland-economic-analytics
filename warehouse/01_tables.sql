@@ -46,7 +46,7 @@ CREATE TABLE gold.dim_date
     is_quarter_end    bit          NOT NULL,
     is_year_start     bit          NOT NULL,
     is_year_end       bit          NOT NULL,
-    analysis_period   varchar(20)  NOT NULL,  -- 2008-2011, 2020-2021, 2022-2026, Other
+    analysis_period   varchar(20)  NOT NULL,  -- 2008-2011, 2020-2021, 2022-now, Other
     is_analysis_period bit         NOT NULL,
     refreshed_at      datetime2(6) NOT NULL
 );
@@ -89,7 +89,7 @@ CREATE TABLE gold.dq_logs
     table_name        varchar(100)  NOT NULL,
     checks_run        int           NULL,
     checks_failed     int           NULL,
-    status            varchar(10)   NOT NULL,  -- PASSED / FAILED
+    status            varchar(10)   NOT NULL,  -- PASSED / WARNING (stale data) / FAILED
     failed_checks     varchar(4000) NULL
 );
 GO

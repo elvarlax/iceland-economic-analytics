@@ -59,13 +59,14 @@ BEGIN
             CAST(CASE
                 WHEN d BETWEEN '2008-01-01' AND '2011-12-31' THEN '2008-2011'
                 WHEN d BETWEEN '2020-01-01' AND '2021-12-31' THEN '2020-2021'
-                WHEN d BETWEEN '2022-01-01' AND '2026-12-31' THEN '2022-2026'
+                -- Open-ended, so new months join the current period without a yearly edit
+                WHEN d >= '2022-01-01'                       THEN '2022-now'
                 ELSE 'Other'
             END AS varchar(20))                                             AS analysis_period,
             CAST(CASE
                 WHEN d BETWEEN '2008-01-01' AND '2011-12-31'
                   OR d BETWEEN '2020-01-01' AND '2021-12-31'
-                  OR d BETWEEN '2022-01-01' AND '2026-12-31' THEN 1 ELSE 0
+                  OR d >= '2022-01-01'                       THEN 1 ELSE 0
             END AS bit)                                                     AS is_analysis_period,
             @now                                                            AS refreshed_at
         FROM dates
