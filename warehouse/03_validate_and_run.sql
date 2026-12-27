@@ -5,6 +5,8 @@
 -- keys on the right day, every key in dim_date, value ranges per
 -- column, every indicator present, volume and completeness. It logs
 -- the run to gold.dq_logs and raises an error if any check fails.
+-- It also checks that each indicator is fresh for its publishing
+-- schedule; a stale indicator is logged as WARNING without an error.
 --
 -- gold.load_gold runs every load and the checks in ONE transaction.
 -- If a check fails, everything rolls back and Gold keeps the last
@@ -75,7 +77,7 @@ BEGIN
     SELECT 'range_gdp_growth_yoy_pct', COUNT(*) FROM gold.fact_gdp_quarterly
     WHERE gdp_growth_yoy_pct NOT BETWEEN -30 AND 30;
 
-    -- 5. Every indicator has data (catches a renamed or missing source series)
+    -- 5. Every indicator has data (an empty column means its source series never arrived)
     INSERT INTO #checks
     SELECT CONCAT('has_data_', c.col), CASE WHEN c.n = 0 THEN 1 ELSE 0 END
     FROM (
@@ -108,19 +110,63 @@ BEGIN
             + IIF(wage_index            IS NULL, 0, 1) >= 6
     ) THEN 0 ELSE 1 END;
 
-    -- Log the run
+    -- 8. Freshness (warning only): each indicator's latest period must be
+    --    recent enough for its publishing schedule. A source that stops
+    --    publishing, or a series renamed at the source, otherwise passes
+    --    every check above, because old rows are never deleted.
+    --    A stale indicator is logged as WARNING but doesn't roll back the
+    --    load, so the indicators that did update still reach the report.
+    DECLARE @month_start   date = DATEFROMPARTS(YEAR(SYSUTCDATETIME()), MONTH(SYSUTCDATETIME()), 1);
+    DECLARE @quarter_start date = DATEFROMPARTS(YEAR(@month_start), (DATEPART(quarter, @month_start) - 1) * 3 + 1, 1);
+    DECLARE @key_1m int = YEAR(DATEADD(month, -1, @month_start)) * 10000 + MONTH(DATEADD(month, -1, @month_start)) * 100 + 1;
+    DECLARE @key_2m int = YEAR(DATEADD(month, -2, @month_start)) * 10000 + MONTH(DATEADD(month, -2, @month_start)) * 100 + 1;
+    DECLARE @key_3m int = YEAR(DATEADD(month, -3, @month_start)) * 10000 + MONTH(DATEADD(month, -3, @month_start)) * 100 + 1;
+    DECLARE @key_2q int = YEAR(DATEADD(quarter, -2, @quarter_start)) * 10000 + MONTH(DATEADD(quarter, -2, @quarter_start)) * 100 + 1;
+
+    CREATE TABLE #freshness (check_name varchar(100) NOT NULL, latest_key int NULL, oldest_allowed_key int NOT NULL)
+    WITH (DISTRIBUTION = ROUND_ROBIN);
+
+    -- Oldest allowed period: about one publishing delay plus a month of slack
+    INSERT INTO #freshness
+    SELECT CONCAT('fresh_', col), latest_key, oldest_allowed_key
+    FROM (
+        SELECT 'key_interest_rate_pct' AS col, MAX(CASE WHEN key_interest_rate_pct IS NOT NULL THEN date_key END) AS latest_key, @key_1m AS oldest_allowed_key FROM gold.fact_economic_indicators_monthly
+        UNION ALL SELECT 'isk_per_eur',           MAX(CASE WHEN isk_per_eur           IS NOT NULL THEN date_key END), @key_1m FROM gold.fact_economic_indicators_monthly
+        UNION ALL SELECT 'isk_per_usd',           MAX(CASE WHEN isk_per_usd           IS NOT NULL THEN date_key END), @key_1m FROM gold.fact_economic_indicators_monthly
+        UNION ALL SELECT 'inflation_12m_pct',     MAX(CASE WHEN inflation_12m_pct     IS NOT NULL THEN date_key END), @key_2m FROM gold.fact_economic_indicators_monthly
+        UNION ALL SELECT 'unemployment_rate_pct', MAX(CASE WHEN unemployment_rate_pct IS NOT NULL THEN date_key END), @key_3m FROM gold.fact_economic_indicators_monthly
+        UNION ALL SELECT 'house_price_index',     MAX(CASE WHEN house_price_index     IS NOT NULL THEN date_key END), @key_3m FROM gold.fact_economic_indicators_monthly
+        UNION ALL SELECT 'wage_index',            MAX(CASE WHEN wage_index            IS NOT NULL THEN date_key END), @key_3m FROM gold.fact_economic_indicators_monthly
+        UNION ALL SELECT 'gdp_growth_yoy_pct',    MAX(CASE WHEN gdp_growth_yoy_pct    IS NOT NULL THEN date_key END), @key_2q FROM gold.fact_gdp_quarterly
+    ) AS f;
+
+    -- Log the run: FAILED if any check above failed, WARNING if only freshness did
     DECLARE @checks_run int, @checks_failed int, @failed varchar(4000);
+    DECLARE @freshness_checks int, @warnings int, @warned varchar(4000);
     SELECT @checks_run = COUNT(*), @checks_failed = SUM(CASE WHEN failed_rows > 0 THEN 1 ELSE 0 END)
     FROM #checks;
     SELECT @failed = STRING_AGG(CONCAT(check_name, ' (', failed_rows, ')'), ', ')
     FROM #checks WHERE failed_rows > 0;
+    SELECT @freshness_checks = COUNT(*),
+           @warnings = SUM(CASE WHEN latest_key IS NULL OR latest_key < oldest_allowed_key THEN 1 ELSE 0 END)
+    FROM #freshness;
+    -- Added separately: Fabric doesn't allow @checks_run in the assignment query above (error 16546)
+    SET @checks_run = @checks_run + @freshness_checks;
+    SELECT @warned = STRING_AGG(CONCAT(check_name, ' (latest ', COALESCE(CAST(latest_key AS varchar(8)), 'none'),
+                                       ', expected ', oldest_allowed_key, ' or later)'), ', ')
+    FROM #freshness WHERE latest_key IS NULL OR latest_key < oldest_allowed_key;
 
     INSERT INTO gold.dq_logs (run_timestamp, table_name, checks_run, checks_failed, status, failed_checks)
     VALUES (SYSUTCDATETIME(), 'gold.fact_*', @checks_run, @checks_failed,
-            CASE WHEN @checks_failed = 0 THEN 'PASSED' ELSE 'FAILED' END, @failed);
+            CASE WHEN @checks_failed > 0 THEN 'FAILED' WHEN @warnings > 0 THEN 'WARNING' ELSE 'PASSED' END,
+            LEFT(CONCAT_WS('; ', @failed, CASE WHEN @warnings > 0 THEN CONCAT('Stale: ', @warned) END), 4000));
 
     SELECT check_name, failed_rows FROM #checks ORDER BY check_name;
+    SELECT check_name, latest_key, oldest_allowed_key,
+           CASE WHEN latest_key IS NULL OR latest_key < oldest_allowed_key THEN 'STALE' ELSE 'OK' END AS freshness
+    FROM #freshness ORDER BY check_name;
     DROP TABLE #checks;
+    DROP TABLE #freshness;
 
     IF @checks_failed > 0
     BEGIN

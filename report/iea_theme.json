@@ -29,9 +29,18 @@
         "dropShadow": [{ "show": false }]
       }
     },
+    "cardVisual": {
+      "*": {
+        "outline": [{ "$id": "default", "show": false }],
+        "padding": [
+          { "$id": "default", "paddingIndividual": true, "topMargin": 6, "rightMargin": 0, "bottomMargin": 8, "leftMargin": 0 },
+          { "left": 12, "top": 10, "right": 4, "bottom": 8 }
+        ]
+      }
+    },
     "lineChart": {
       "*": {
-        "lineStyles": [{ "strokeWidth": 2.5, "showMarker": false, "shadeArea": true }],
+        "lineStyles": [{ "strokeWidth": 2.5, "showMarker": false, "lineChartType": "linear" }],
         "legend": [{ "show": true, "position": "TopRight", "fontSize": 13, "labelColor": { "solid": { "color": "#64748B" } } }],
         "categoryAxis": [{ "fontSize": 13, "labelColor": { "solid": { "color": "#64748B" } }, "showAxisTitle": false }],
         "valueAxis": [{ "fontSize": 13, "labelColor": { "solid": { "color": "#64748B" } }, "showAxisTitle": false, "gridlineColor": { "solid": { "color": "#E2E8F0" } } }]

@@ -11,7 +11,7 @@ createOrReplace
 		measure 'Inflation (Latest)' =
 				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[inflation_12m_pct]))
 				RETURN CALCULATE([Inflation (12-Month)], fact_economic_indicators_monthly[date_key] = _lastDate)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Latest
 
 		/// Key Interest Rate in the latest month with data, within the current filters.
@@ -25,7 +25,7 @@ createOrReplace
 		measure 'Unemployment Rate (Latest)' =
 				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[unemployment_rate_pct]))
 				RETURN CALCULATE([Unemployment Rate], fact_economic_indicators_monthly[date_key] = _lastDate)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Latest
 
 		/// ISK/EUR Rate in the latest month with data, within the current filters.
@@ -101,7 +101,7 @@ createOrReplace
 		/// Highest 12-month inflation in the selected period.
 		measure 'Peak Inflation' =
 				DIVIDE(MAX(fact_economic_indicators_monthly[inflation_12m_pct]), 100)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Period Comparison
 
 		/// Highest key interest rate in the selected period.
@@ -113,7 +113,7 @@ createOrReplace
 		/// Highest unemployment rate in the selected period.
 		measure 'Peak Unemployment Rate' =
 				DIVIDE(MAX(fact_economic_indicators_monthly[unemployment_rate_pct]), 100)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Period Comparison
 
 		/// Highest monthly ISK/EUR rate in the selected period.
@@ -128,13 +128,69 @@ createOrReplace
 				FORMAT([Wage Index (Latest)], "#,0.0")
 			displayFolder: Latest
 
+		/// Inflation (12-Month) one year before the latest month, as text with its month. Ignores the date filter, so the year before is always found.
+		measure 'Inflation (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[inflation_12m_pct]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([Inflation (12-Month)], REMOVEFILTERS(dim_date), fact_economic_indicators_monthly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), FORMAT(DATE(INT(_priorDate / 10000), MOD(INT(_priorDate / 100), 100), 1), "MMM yyyy") & ": " & FORMAT(_value, "0.0%"))
+			displayFolder: Latest
+
+		/// Key Interest Rate one year before the latest month, as text with its month. Ignores the date filter, so the year before is always found.
+		measure 'Key Interest Rate (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[key_interest_rate_pct]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([Key Interest Rate], REMOVEFILTERS(dim_date), fact_economic_indicators_monthly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), FORMAT(DATE(INT(_priorDate / 10000), MOD(INT(_priorDate / 100), 100), 1), "MMM yyyy") & ": " & FORMAT(_value, "0.00%"))
+			displayFolder: Latest
+
+		/// Unemployment Rate one year before the latest month, as text with its month. Ignores the date filter, so the year before is always found.
+		measure 'Unemployment Rate (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[unemployment_rate_pct]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([Unemployment Rate], REMOVEFILTERS(dim_date), fact_economic_indicators_monthly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), FORMAT(DATE(INT(_priorDate / 10000), MOD(INT(_priorDate / 100), 100), 1), "MMM yyyy") & ": " & FORMAT(_value, "0.0%"))
+			displayFolder: Latest
+
+		/// ISK/EUR Rate one year before the latest month, as text with its month. Ignores the date filter, so the year before is always found.
+		measure 'ISK/EUR Rate (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[isk_per_eur]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([ISK/EUR Rate], REMOVEFILTERS(dim_date), fact_economic_indicators_monthly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), FORMAT(DATE(INT(_priorDate / 10000), MOD(INT(_priorDate / 100), 100), 1), "MMM yyyy") & ": " & FORMAT(_value, "#,0.0"))
+			displayFolder: Latest
+
+		/// ISK/USD Rate one year before the latest month, as text with its month. Ignores the date filter, so the year before is always found.
+		measure 'ISK/USD Rate (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[isk_per_usd]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([ISK/USD Rate], REMOVEFILTERS(dim_date), fact_economic_indicators_monthly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), FORMAT(DATE(INT(_priorDate / 10000), MOD(INT(_priorDate / 100), 100), 1), "MMM yyyy") & ": " & FORMAT(_value, "#,0.0"))
+			displayFolder: Latest
+
+		/// House Price Index one year before the latest month, as text with its month. Ignores the date filter, so the year before is always found.
+		measure 'House Price Index (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[house_price_index]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([House Price Index], REMOVEFILTERS(dim_date), fact_economic_indicators_monthly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), FORMAT(DATE(INT(_priorDate / 10000), MOD(INT(_priorDate / 100), 100), 1), "MMM yyyy") & ": " & FORMAT(_value, "#,0.0"))
+			displayFolder: Latest
+
+		/// Wage Index one year before the latest month, as text with its month. Ignores the date filter, so the year before is always found.
+		measure 'Wage Index (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_economic_indicators_monthly[date_key]), NOT ISBLANK(fact_economic_indicators_monthly[wage_index]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([Wage Index], REMOVEFILTERS(dim_date), fact_economic_indicators_monthly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), FORMAT(DATE(INT(_priorDate / 10000), MOD(INT(_priorDate / 100), 100), 1), "MMM yyyy") & ": " & FORMAT(_value, "#,0.0"))
+			displayFolder: Latest
+
 	ref table fact_gdp_quarterly
 
 		/// GDP Growth (YoY) in the latest quarter with data, within the current filters.
 		measure 'GDP Growth (Latest)' =
 				VAR _lastDate = CALCULATE(MAX(fact_gdp_quarterly[date_key]), NOT ISBLANK(fact_gdp_quarterly[gdp_growth_yoy_pct]))
 				RETURN CALCULATE([GDP Growth (YoY)], fact_gdp_quarterly[date_key] = _lastDate)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Latest
 
 		/// The quarter of the latest GDP value as text, for example Q2 2026.
@@ -146,5 +202,13 @@ createOrReplace
 		/// Lowest quarterly GDP growth in the selected period.
 		measure 'Lowest GDP Growth' =
 				DIVIDE(MIN(fact_gdp_quarterly[gdp_growth_yoy_pct]), 100)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Period Comparison
+
+		/// GDP Growth (YoY) one year before the latest quarter, as text with its quarter. Ignores the date filter, so the year before is always found.
+		measure 'GDP Growth (Year Earlier)' =
+				VAR _lastDate = CALCULATE(MAX(fact_gdp_quarterly[date_key]), NOT ISBLANK(fact_gdp_quarterly[gdp_growth_yoy_pct]))
+				VAR _priorDate = _lastDate - 10000
+				VAR _value = CALCULATE([GDP Growth (YoY)], REMOVEFILTERS(dim_date), fact_gdp_quarterly[date_key] = _priorDate)
+				RETURN IF(NOT ISBLANK(_value), "Q" & QUOTIENT(MOD(INT(_priorDate / 100), 100) + 2, 3) & " " & INT(_priorDate / 10000) & ": " & FORMAT(_value, "0.0%"))
+			displayFolder: Latest

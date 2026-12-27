@@ -1,0 +1,60 @@
+// ================================================================
+// Field parameter for sm_iceland_economy (TMDL)
+// Lets the reader choose which indicator the chart on Explore Data shows.
+// Apply after the two measure scripts, then refresh the model once,
+// because the table is calculated and starts empty.
+// ================================================================
+createOrReplace
+
+	/// Field parameter. Lets the reader choose which indicator the chart on Explore Data shows.
+	table Indicator
+
+		/// Name of the chosen indicator, used as the chart title on Explore Data.
+		measure 'Selected Indicator' = IF(COUNTROWS(Indicator) = 1, MAXX(Indicator, Indicator[Indicator]), "All Indicators")
+
+		/// Name of the indicator to show.
+		column Indicator
+			summarizeBy: none
+			sourceColumn: [Value1]
+			sortByColumn: 'Indicator Order'
+
+			relatedColumnDetails
+				groupByColumn: 'Indicator Fields'
+
+			annotation SummarizationSetBy = Automatic
+
+		column 'Indicator Fields'
+			isHidden
+			summarizeBy: none
+			sourceColumn: [Value2]
+			sortByColumn: 'Indicator Order'
+
+			extendedProperty ParameterMetadata =
+					{
+					  "version": 3,
+					  "kind": 2
+					}
+
+			annotation SummarizationSetBy = Automatic
+
+		column 'Indicator Order'
+			isHidden
+			formatString: 0
+			summarizeBy: none
+			sourceColumn: [Value3]
+
+			annotation SummarizationSetBy = User
+
+		partition Indicator = calculated
+			mode: import
+			source =
+					{
+					    ("Inflation", NAMEOF('fact_economic_indicators_monthly'[Inflation (12-Month)]), 0),
+					    ("Key Interest Rate", NAMEOF('fact_economic_indicators_monthly'[Key Interest Rate]), 1),
+					    ("Unemployment Rate", NAMEOF('fact_economic_indicators_monthly'[Unemployment Rate]), 2),
+					    ("GDP Growth", NAMEOF('fact_gdp_quarterly'[GDP Growth (YoY)]), 3),
+					    ("ISK/EUR", NAMEOF('fact_economic_indicators_monthly'[ISK/EUR Rate]), 4),
+					    ("ISK/USD", NAMEOF('fact_economic_indicators_monthly'[ISK/USD Rate]), 5),
+					    ("House Price Index", NAMEOF('fact_economic_indicators_monthly'[House Price Index]), 6),
+					    ("Wage Index", NAMEOF('fact_economic_indicators_monthly'[Wage Index]), 7)
+					}
