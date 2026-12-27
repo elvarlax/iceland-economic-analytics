@@ -19,7 +19,7 @@ createOrReplace
 		/// Consumer price index, 12-month change, as published by the Central Bank of Iceland.
 		measure 'Inflation (12-Month)' =
 				DIVIDE(AVERAGE(fact_economic_indicators_monthly[inflation_12m_pct]), 100)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Indicators
 
 		/// Central Bank of Iceland key interest rate (7-day term deposits), last value in the month, % per year.
@@ -31,7 +31,7 @@ createOrReplace
 		/// Unemployment rate from the Statistics Iceland Labour Force Survey, monthly trend.
 		measure 'Unemployment Rate' =
 				DIVIDE(AVERAGE(fact_economic_indicators_monthly[unemployment_rate_pct]), 100)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Indicators
 
 		/// ISK per 1 EUR, monthly average of the Central Bank of Iceland's daily mid rates.
@@ -63,5 +63,5 @@ createOrReplace
 		/// Gross domestic product, annual change by quarter (change from the same quarter a year earlier), Statistics Iceland.
 		measure 'GDP Growth (YoY)' =
 				DIVIDE(AVERAGE(fact_gdp_quarterly[gdp_growth_yoy_pct]), 100)
-			formatString: 0.00%
+			formatString: 0.0%
 			displayFolder: Indicators
