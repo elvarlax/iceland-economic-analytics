@@ -2,7 +2,7 @@
 
 A Microsoft Fabric project that loads monthly economic indicators for Iceland from the Central Bank of Iceland and Statistics Iceland, models them in a Fabric Data Warehouse, and serves them through a Direct Lake semantic model and a Power BI report.
 
-I designed and built it end to end: ingestion from two public APIs, repeatable loads, quality checks that stop bad data before it reaches the report, least-privilege security, and a semantic model defined in code.
+The project covers the whole flow: ingestion from two public APIs, repeatable loads, quality checks that stop bad data before it reaches the report, least-privilege security, and a semantic model defined in code.
 
 | What's in it | Where |
 |---|---|
@@ -252,7 +252,7 @@ The roles were applied to the warehouse and the grants checked with the script's
 
 ## Data Validation
 
-Beyond the checks in the quality gate, the latest loaded values were compared by hand with the sources:
+Beyond the checks in the quality gate, the loaded values were compared by hand with the sources when the model was built:
 
 | Indicator | Checked against |
 |---|---|
@@ -264,9 +264,9 @@ Beyond the checks in the quality gate, the latest loaded values were compared by
 | GDP growth, last four quarters | Statistics Iceland's PX-Web table THJ01601 (year-on-year change, total GDP) |
 | House price index, latest month | Statistics Iceland's PX-Web table VIS01106 (whole country) |
 
-The latest-value measures were reconciled with the Gold tables: a DAX query and a T-SQL query return the same latest value for all eight indicators.
+At the same time, the latest-value measures were reconciled with the Gold tables: a DAX query and a T-SQL query returned the same latest value for all eight indicators.
 
-A manual check of Bronze found no unparseable dates and no empty values in the Central Bank, GDP or monthly Statistics Iceland data. Bronze holds all series of the three Central Bank groups it loads (35 series); Silver keeps the four the model uses.
+A manual check of Bronze found no unparseable dates and no empty values in the Central Bank, GDP or monthly Statistics Iceland data. Bronze holds every series in the three Central Bank groups it loads; Silver keeps the four the model uses.
 
 ---
 
