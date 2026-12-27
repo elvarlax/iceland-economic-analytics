@@ -4,7 +4,7 @@
 -- take a few minutes to appear.
 -- ================================================================
 
--- 1. Latest quality-gate results (PASSED / FAILED, and rolled-back loads)
+-- 1. Latest quality-gate results (PASSED / WARNING / FAILED, and rolled-back loads)
 SELECT TOP 20 run_timestamp, table_name, checks_run, checks_failed, status, failed_checks
 FROM gold.dq_logs
 ORDER BY run_timestamp DESC;

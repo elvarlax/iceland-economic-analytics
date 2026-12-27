@@ -77,7 +77,7 @@ BEGIN
     SELECT 'range_gdp_growth_yoy_pct', COUNT(*) FROM gold.fact_gdp_quarterly
     WHERE gdp_growth_yoy_pct NOT BETWEEN -30 AND 30;
 
-    -- 5. Every indicator has data (catches a renamed or missing source series)
+    -- 5. Every indicator has data (an empty column means its source series never arrived)
     INSERT INTO #checks
     SELECT CONCAT('has_data_', c.col), CASE WHEN c.n = 0 THEN 1 ELSE 0 END
     FROM (

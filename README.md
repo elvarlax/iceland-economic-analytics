@@ -48,7 +48,7 @@ No derived indicators: the only processing is a monthly average of daily exchang
 
 ![Key indicators](assets/dashboard_overview.png)
 
-**Key indicators.** Eight KPI cards with the latest value, its month and the value one year earlier. Below them, inflation and the key interest rate over time, then unemployment, GDP growth and exchange rates. A filter limits the page to one period.
+**Key indicators.** Eight KPI cards with the latest value, its month and the value one year earlier. Below them, inflation and the key interest rate over time, then unemployment, GDP growth and exchange rates. A filter limits the page to the chosen periods.
 
 ![Period comparison](assets/dashboard_comparison.png)
 
@@ -58,7 +58,7 @@ No derived indicators: the only processing is a monthly average of daily exchang
 
 **Explore data.** Pick any range of years and any of the eight indicators, and read the published values month by month.
 
-The report shows the data without commentary. Area charts start at zero, chart tooltips add the value one year earlier, and every visual has alt text and a logical keyboard order.
+The report shows the data without commentary. Area charts start at zero, chart tooltips add the value one year earlier, and every chart, card, table and filter has alt text.
 
 ---
 
@@ -118,7 +118,7 @@ flowchart LR
 
 - **One Spark session.** High concurrency for pipelines is on, and every notebook activity has the same session tag, so the notebooks share one session. A trial capacity has no Spark job queue, so separate sessions that overlap would fail with HTTP 430.
 - **Parallel where possible.** The two Bronze notebooks run side by side; each Silver notebook starts when its Bronze table is ready.
-- **Whole history, appended.** The pipeline parameter `load_mode` (`incremental` or `full`) is passed to both Bronze notebooks. An incremental run appends a new load: Central Bank series from the latest date in Bronze minus two months, and the whole published history from Statistics Iceland, because the tables are small and a revision can change any period. `full` overwrites the Bronze tables instead. Silver keeps the latest version of each observation, so revisions replace older values and re-reads never duplicate rows.
+- **Append, then deduplicate.** The pipeline parameter `load_mode` (`incremental` or `full`) is passed to both Bronze notebooks. An incremental run appends a new load: Central Bank series from the latest date in Bronze minus two months, and the whole published history from Statistics Iceland, because the tables are small and a revision can change any period. `full` overwrites the Bronze tables instead. Silver keeps the latest version of each observation, so revisions replace older values and re-reads never duplicate rows.
 - **Retries and timeouts.** The two API notebooks retry once after 60 seconds, and every activity times out after one hour.
 - **Quality check in Silver.** After its `MERGE`, each Silver notebook checks the latest load in Bronze (the newest `ingested_at`): it counts the rows it cannot use (unparseable date or value) and the source series that are missing from that load, writes the result to `silver.dq_logs` (created by `nb_bronze_setup`) and fails if either is found. Because `gold.load_gold` runs only when all three Silver notebooks succeed, a failed check stops the load before Gold. Only the latest load is checked because Bronze keeps every load: old rows would otherwise hide a series that has stopped arriving (for example renamed at the source), and one old bad row would fail every later run. The check has already caught a real change: the Central Bank renamed its key interest rate series in November 2026, the load stopped before Gold, and Silver now reads both names.
 - **All or nothing in Gold.** `gold.load_gold` is a stored procedure activity that runs only when all three Silver notebooks succeed.
@@ -158,7 +158,7 @@ To read the Silver quality log, run `SELECT * FROM silver.dq_logs ORDER BY run_t
 | [`04_security.sql`](warehouse/04_security.sql) | Roles `gold_reader` (star schema only) and `gold_loader` (run the load only) |
 | [`05_monitoring.sql`](warehouse/05_monitoring.sql) | Load history, slowest statements and failures from Query Insights and `dq_logs` |
 
-**Quality gate.** `gold.load_gold` runs all loads and the checks in one transaction. `gold.validate_gold` checks one row per month and per quarter, keys on the first day of the period, referential integrity to `dim_date`, value ranges per column, that every indicator has data (a renamed source series fails here), volume and completeness. It also checks that each indicator's latest period is recent enough for its publishing schedule (one month behind for the key interest rate and exchange rates, two for inflation, three for unemployment, house prices and wages, two quarters for GDP). A stale indicator is logged as `WARNING` in `gold.dq_logs` but doesn't roll back the load, so the indicators that did update still reach the report. If any other check fails, the transaction rolls back, the failure is logged to `gold.dq_logs` and the error is re-thrown so the pipeline fails. This matters with Direct Lake: the model picks up committed data automatically, so bad rows must never be committed.
+**Quality gate.** `gold.load_gold` runs all loads and the checks in one transaction. `gold.validate_gold` checks one row per month and per quarter, keys on the first day of the period, referential integrity to `dim_date`, value ranges per column, that every indicator has data, volume and completeness. It also checks that each indicator's latest period is recent enough for its publishing schedule (one month behind for the key interest rate and exchange rates, two for inflation, three for unemployment, house prices and wages, two quarters for GDP). A source that stops publishing shows up here, because its old rows pass the other checks. A stale indicator is logged as `WARNING` in `gold.dq_logs` but doesn't roll back the load, so the indicators that did update still reach the report. If any other check fails, the transaction rolls back, the failure is logged to `gold.dq_logs` and the error is re-thrown so the pipeline fails. This matters with Direct Lake: the model picks up committed data automatically, so bad rows must never be committed.
 
 **Fabric Warehouse notes.** Text is `varchar` (UTF-8), timestamps `datetime2(6)`, keys `NOT ENFORCED` (integrity is checked in the gate), and the date spine uses a cross join instead of a recursive CTE.
 
