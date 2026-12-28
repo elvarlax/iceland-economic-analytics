@@ -87,9 +87,9 @@ flowchart LR
 
 - **Load.** Each run appends a new load to Bronze: the last two months from the Central Bank and the whole history from Statistics Iceland. Silver keeps the latest version of each observation, so revisions replace older values and nothing is duplicated. The parameter `load_mode` can be set to `full` to rebuild Bronze from the start.
 - **Silver check.** Each Silver notebook counts rows it can't read and series that are missing from the latest load, and logs the result to `silver.dq_logs`. If it finds any, the run stops before Gold.
-- **Gold check.** `gold.load_gold` runs only when all three Silver notebooks succeed.
+- **Gold load.** `gold.load_gold` runs only when all three Silver notebooks succeed, and has its own [quality gate](#warehouse).
 - **Failures.** An email alert is sent, and `fail_run` marks the run as failed. Without that step the run would show as succeeded, because the alert handles the error.
-- **Limits.** The API notebooks retry once, and every activity times out after one hour. The notebooks share one Spark session.
+- **Retries and timeouts.** The API notebooks retry once, and every activity with a time limit stops after one hour.
 
 The definition is in [`pipeline/`](pipeline), with IDs, the connection and the alert recipient replaced by placeholders.
 
@@ -172,29 +172,23 @@ A Direct Lake on OneLake model with single-direction relationships from `dim_dat
 ## Project Structure
 
 ```text
-├── notebooks/                          # Lakehouse: Bronze in PySpark, Silver in Spark SQL
-│   ├── bronze/                               # PySpark: schema setup and API ingestion, full or incremental
-│   └── silver/                               # Spark SQL: CREATE TABLE IF NOT EXISTS + MERGE + quality check
-├── pipeline/                           # Pipeline definition (JSON), IDs replaced by placeholders
-├── warehouse/                          # Warehouse (T-SQL)
-│   ├── 01_tables.sql                         # dim_date, two fact tables, dq_logs
-│   ├── 02_load_procedures.sql                # MERGE procedure per table
-│   ├── 03_validate_and_run.sql               # Quality gate and gold.load_gold
-│   ├── 04_security.sql                       # Least-privilege roles
-│   └── 05_monitoring.sql                     # Load history and failures
-├── semantic_model/                     # TMDL scripts: measures, field parameter, relationships
-├── report/                             # Power BI report theme
-└── assets/                             # Screenshots
+notebooks/        Bronze (PySpark) and Silver (Spark SQL)
+pipeline/         Pipeline definition
+warehouse/        T-SQL scripts, numbered in run order
+semantic_model/   Measures, field parameter and relationships in TMDL
+report/           Report theme
+assets/           Screenshots
 ```
 
 ---
 
 ## How to Run
 
-Requires a Fabric workspace on a trial or paid capacity.
+You need a Fabric workspace on a trial or paid capacity.
 
-1. Create a lakehouse `lh_iceland_economy` with **Lakehouse schemas** enabled. Import the six notebooks from `notebooks/` and set the lakehouse as each one's default.
-2. In **Workspace settings → Data Engineering/Science → Spark settings → High concurrency**, turn on **For pipeline running multiple notebooks**.
-3. Create the pipeline `pl_load_iceland_economy` with the six notebook activities as in [Pipeline](#pipeline), each with the session tag `iceland_economy`. Add a pipeline parameter `load_mode` (String, default `incremental`) and pass it to both Bronze activities as the base parameter `load_mode`. `nb_bronze_setup` creates the schemas and `silver.dq_logs`. Run it; the first run loads the full history because Bronze is empty.
-4. Create a warehouse `wh_iceland_economy` in the same workspace and add the lakehouse in its Explorer. Run `warehouse/01`–`04`, then add the stored procedure activity `gold.load_gold` to the pipeline, after the three Silver notebooks. Add an Office 365 Email activity that runs when `gold.load_gold` fails or is skipped (it needs an Office 365 connection and your own recipient), then a Fail activity that runs when the email activity completes, and run the pipeline again.
-5. Create a Direct Lake semantic model `sm_iceland_economy` on `dim_date`, `fact_economic_indicators_monthly` and `fact_gdp_quarterly`. In TMDL view, apply `semantic_model/relationships.tmdl` (the relationships are not detected from the warehouse keys), then `measures_1_base.tmdl`, `measures_2_derived.tmdl` and `field_parameter.tmdl`, in that order, and refresh the model. Mark `dim_date` as the date table and hide the fact columns. Build the report `rpt_iceland_economy` on it.
+1. **Lakehouse.** Create `lh_iceland_economy` with **Lakehouse schemas** on. Import the six notebooks and set it as their default lakehouse.
+2. **Spark.** In the workspace's Spark settings, turn on high concurrency for pipelines that run multiple notebooks.
+3. **Pipeline.** Create `pl_load_iceland_economy` with the six notebooks in the order shown under [Pipeline](#pipeline). Give them all the session tag `iceland_economy`, and pass the parameter `load_mode` (default `incremental`) to the two Bronze notebooks. Run it once to fill Bronze and Silver.
+4. **Warehouse.** Create `wh_iceland_economy` in the same workspace and run the scripts `01` to `04` in order. Add `gold.load_gold`, the email alert and the Fail activity to the pipeline, and run it again.
+5. **Semantic model.** Create the Direct Lake model `sm_iceland_economy` on the three star schema tables. In TMDL view, apply `relationships`, `measures_1_base`, `measures_2_derived` and `field_parameter`, in that order. Refresh the model, mark `dim_date` as the date table and hide the fact columns.
+6. **Report.** Build `rpt_iceland_economy` on the model with the theme in [`report/`](report).
