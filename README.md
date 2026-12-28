@@ -1,46 +1,8 @@
 # Iceland Economic Analytics
 
-A Microsoft Fabric project that loads monthly economic indicators for Iceland from the Central Bank of Iceland and Statistics Iceland, models them in a Fabric Data Warehouse, and serves them through a Direct Lake semantic model and a Power BI report.
+A Microsoft Fabric project that loads eight economic indicators for Iceland from two public APIs, checks them, models them in a data warehouse, and shows them in a Power BI report.
 
-The project covers the whole flow: ingestion from two public APIs, repeatable loads, quality checks that stop bad data before it reaches the report, least-privilege security, and a semantic model defined in code.
-
-| What's in it | Where |
-|---|---|
-| Eight indicators from two public APIs | [Data](#data) |
-| Medallion architecture: lakehouse for Bronze and Silver, warehouse for Gold | [Architecture](#architecture) |
-| API ingestion with history kept in Bronze, and Spark transformations | [`notebooks/`](notebooks) |
-| Bronze and Silver Delta tables in a lakehouse | [Lakehouse](#lakehouse) |
-| Data quality check in Silver | [`notebooks/silver/`](notebooks/silver) |
-| Orchestration: pipeline DAG with shared Spark session | [Pipeline](#pipeline), [`pipeline/`](pipeline/) |
-| Star schema, T-SQL load procedures, transactions | [`warehouse/01–03`](warehouse) |
-| Data quality gate with rollback in Gold | [`warehouse/03_validate_and_run.sql`](warehouse/03_validate_and_run.sql) |
-| Least-privilege security and monitoring | [`warehouse/04_security.sql`](warehouse/04_security.sql), [`05_monitoring.sql`](warehouse/05_monitoring.sql) |
-| Direct Lake semantic model, DAX and TMDL | [`semantic_model/`](semantic_model) |
-| Power BI report | [Report](#report) |
-| Design decisions and data validation | [Design Decisions](#design-decisions), [Data Validation](#data-validation) |
-| Naming conventions | [Naming](#naming) |
-| Setup steps | [How to Run](#how-to-run) |
-
----
-
-## Data
-
-Eight indicators, monthly, with the full history each source publishes (Central Bank series from 1990):
-
-| Indicator | Source | Unit |
-|---|---|---|
-| Inflation: consumer price index, 12-month change | Central Bank of Iceland (XML API) | % |
-| Key interest rate | Central Bank of Iceland | % per year |
-| Unemployment rate, Labour Force Survey (trend) | Statistics Iceland (PX-Web API) | % |
-| GDP, annual change by quarter (gross domestic product) | Statistics Iceland | % |
-| Exchange rate, EUR (monthly average of daily rates) | Central Bank of Iceland | ISK per EUR |
-| Exchange rate, USD (monthly average of daily rates) | Central Bank of Iceland | ISK per USD |
-| Market price index of residential housing, whole country | Statistics Iceland | Index |
-| Wage index, monthly | Statistics Iceland | Index |
-
-No derived indicators: the only processing is a monthly average of daily exchange rates and the last key interest rate in each month. Each source publishes on its own schedule (GDP about two months after the quarter ends), so the latest month differs between indicators.
-
-`dim_date[analysis_period]` groups months into three comparison periods, labelled by year: `2008-2011`, `2020-2021` and `2022-now`; all other months are `Other`. The last period is open-ended, so new months join it without a yearly edit.
+[Report](#report) · [Data](#data) · [Architecture](#architecture) · [Pipeline](#pipeline) · [Warehouse](#warehouse) · [Semantic model](#semantic-model) · [Design decisions](#design-decisions) · [How to run](#how-to-run)
 
 ---
 
@@ -59,6 +21,25 @@ No derived indicators: the only processing is a monthly average of daily exchang
 **Explore data.** Pick any range of years and any of the eight indicators, and read the published values month by month.
 
 The report shows the data without commentary. Area charts start at zero, chart tooltips add the value one year earlier, and every chart, card, table and filter has alt text.
+
+---
+
+## Data
+
+| Indicator | Source | Unit |
+|---|---|---|
+| Inflation: consumer price index, 12-month change | Central Bank of Iceland (XML API) | % |
+| Key interest rate | Central Bank of Iceland | % per year |
+| Unemployment rate, Labour Force Survey (trend) | Statistics Iceland (PX-Web API) | % |
+| GDP, annual change by quarter (gross domestic product) | Statistics Iceland | % |
+| Exchange rate, EUR (monthly average of daily rates) | Central Bank of Iceland | ISK per EUR |
+| Exchange rate, USD (monthly average of daily rates) | Central Bank of Iceland | ISK per USD |
+| Market price index of residential housing, whole country | Statistics Iceland | Index |
+| Wage index, monthly | Statistics Iceland | Index |
+
+The values are shown as published. The only processing is a monthly average of the daily exchange rates and the last key interest rate in each month. Central Bank series start in 1990 and the others where the source starts. Each source publishes on its own schedule, so the latest month differs between indicators.
+
+`dim_date[analysis_period]` groups months into three comparison periods: `2008-2011`, `2020-2021` and `2022-now`. All other months are `Other`.
 
 ---
 
@@ -91,78 +72,30 @@ flowchart LR
     class F1,F2 fail
 ```
 
-| Layer | Item | Notes |
+| Layer | Where | What it does |
 |---|---|---|
-| Bronze | Lakehouse | PySpark: raw API responses, stored as-is |
-| Silver | Lakehouse | Spark SQL: typed, deduplicated Delta tables, loaded with `MERGE`; each notebook logs a quality check to `silver.dq_logs` |
-| Gold | Warehouse | T-SQL: Kimball star schema: one conformed date dimension, one fact table per grain; reads Silver in place with three-part names |
-| Semantic model | Direct Lake | 39 DAX measures and a field parameter, defined in TMDL |
-| Consumption | Power BI | Measures in the report |
-
-This is Microsoft's [Pattern 2](https://learn.microsoft.com/fabric/onelake/onelake-medallion-lakehouse-architecture#deployment-model): Bronze and Silver in a lakehouse, Gold in a warehouse. Microsoft also suggests a separate workspace per layer for governance. Here everything is in one workspace and Bronze and Silver are schemas in one lakehouse, for two reasons: the warehouse reads Silver with three-part names, which work within a workspace, and the pipeline's notebooks can share one Spark session only when they have the same default lakehouse.
-
-### Pipeline
-
-`pl_load_iceland_economy` runs the whole load as one dependency graph. The exported definition is in [`pipeline/pl_load_iceland_economy.json`](pipeline/pl_load_iceland_economy.json); item and workspace IDs, the connection and the alert recipient are replaced by placeholders.
-
-```mermaid
-flowchart LR
-    A[nb_bronze_setup] --> B[nb_bronze_central_bank]
-    A --> C[nb_bronze_statistics_iceland]
-    B --> D[nb_silver_central_bank]
-    C --> E[nb_silver_statistics_gdp]
-    C --> F[nb_silver_statistics_monthly]
-    D & E & F --> G[gold.load_gold]
-    G -- on failure --> H[alert] --> I[fail_run]
-```
-
-- **One Spark session.** High concurrency for pipelines is on, and every notebook activity has the same session tag, so the notebooks share one session. A trial capacity has no Spark job queue, so separate sessions that overlap would fail with HTTP 430.
-- **Parallel where possible.** The two Bronze notebooks run side by side; each Silver notebook starts when its Bronze table is ready.
-- **Append, then deduplicate.** The pipeline parameter `load_mode` (`incremental` or `full`) is passed to both Bronze notebooks. An incremental run appends a new load: Central Bank series from the latest date in Bronze minus two months, and the whole published history from Statistics Iceland, because the tables are small and a revision can change any period. `full` overwrites the Bronze tables instead. Silver keeps the latest version of each observation, so revisions replace older values and re-reads never duplicate rows.
-- **Retries and timeouts.** The two API notebooks retry once after 60 seconds, and every activity times out after one hour.
-- **Quality check in Silver.** After its `MERGE`, each Silver notebook checks the latest load in Bronze (the newest `ingested_at`): it counts the rows it cannot use (unparseable date or value) and the source series that are missing from that load, writes the result to `silver.dq_logs` (created by `nb_bronze_setup`) and fails if either is found. Because `gold.load_gold` runs only when all three Silver notebooks succeed, a failed check stops the load before Gold. Only the latest load is checked because Bronze keeps every load: old rows would otherwise hide a series that has stopped arriving (for example renamed at the source), and one old bad row would fail every later run.
-- **All or nothing in Gold.** `gold.load_gold` is a stored procedure activity that runs only when all three Silver notebooks succeed.
-- **Failure alert.** If `gold_load` fails or is skipped (an earlier notebook failed), an Office 365 email activity sends an alert with the run ID and the time. The recipient is a placeholder in the exported definition.
-- **Failed runs show as failed.** A failure that is handled by an on-failure path counts as handled, so without another step the run would show as Succeeded in Monitor even though Gold wasn't loaded. A Fail activity, `fail_run`, runs after the alert (whether the email was sent or not) and marks the run as Failed.
-
-![Pipeline](assets/pipeline.png)
+| Bronze | Lakehouse, PySpark | Raw API responses, stored as published. Every load is kept |
+| Silver | Lakehouse, Spark SQL | Typed values, one row per observation, always the latest version |
+| Gold | Warehouse, T-SQL | Star schema, loaded and checked in one transaction |
+| Semantic model | Direct Lake | 39 measures and a field parameter |
 
 ---
 
-## Lakehouse
+## Pipeline
 
-`lh_iceland_economy` holds Bronze and Silver as two schemas. `nb_bronze_setup` makes sure the schemas and `silver.dq_logs` exist at the start of every run.
+![Pipeline](assets/pipeline.png)
 
-| Table | Written by | Contents |
-|---|---|---|
-| `bronze.central_bank_raw` | `nb_bronze_central_bank` | Central Bank XML series as published (rates, CPI, exchange rates), with `ingested_at` |
-| `bronze.statistics_iceland_raw` | `nb_bronze_statistics_iceland` | One row per Statistics Iceland observation; `dataset` is `gdp`, `hpi`, `wage_index` or `unemployment_rate` |
-| `silver.central_bank_indicators` | `nb_silver_central_bank` | One row per date and metric: `policy_rate`, `cpi`, `iskeur`, `iskusd` |
-| `silver.gdp_indicators` | `nb_silver_statistics_gdp` | One row per quarter, dated to the quarter's first day |
-| `silver.statistics_monthly_indicators` | `nb_silver_statistics_monthly` | One row per month and metric: `hpi`, `wage_index`, `unemployment_rate` |
-| `silver.dq_logs` | the three Silver notebooks | One row per notebook run: rows in, rows rejected, missing series, `PASSED` or `FAILED` |
+- **Load.** Each run appends a new load to Bronze: the last two months from the Central Bank and the whole history from Statistics Iceland. Silver keeps the latest version of each observation, so revisions replace older values and nothing is duplicated. The parameter `load_mode` can be set to `full` to rebuild Bronze from the start.
+- **Silver check.** Each Silver notebook counts rows it can't read and series that are missing from the latest load, and logs the result to `silver.dq_logs`. If it finds any, the run stops before Gold.
+- **Gold check.** `gold.load_gold` runs only when all three Silver notebooks succeed.
+- **Failures.** An email alert is sent, and `fail_run` marks the run as failed. Without that step the run would show as succeeded, because the alert handles the error.
+- **Limits.** The API notebooks retry once, and every activity times out after one hour. The notebooks share one Spark session.
 
-Bronze keeps the raw values and appends on incremental runs. Each Silver notebook parses the dates, keeps the latest ingested version of each observation with `ROW_NUMBER()` and writes it with a `MERGE` that updates a row only when its value changed.
-
-To read the Silver quality log, run `SELECT * FROM silver.dq_logs ORDER BY run_timestamp DESC LIMIT 10;` in the lakehouse SQL endpoint or a notebook.
+The definition is in [`pipeline/`](pipeline), with IDs, the connection and the alert recipient replaced by placeholders.
 
 ---
 
 ## Warehouse
-
-| Script | Contents |
-|---|---|
-| [`01_tables.sql`](warehouse/01_tables.sql) | `gold` schema, `dim_date`, two fact tables, `dq_logs`; keys declared `NOT ENFORCED` |
-| [`02_load_procedures.sql`](warehouse/02_load_procedures.sql) | One `MERGE` procedure per table; the monthly fact pivots one row per indicator into one column per indicator; only changed rows are rewritten |
-| [`03_validate_and_run.sql`](warehouse/03_validate_and_run.sql) | Quality gate and `gold.load_gold` |
-| [`04_security.sql`](warehouse/04_security.sql) | Roles `gold_reader` (star schema only) and `gold_loader` (run the load only) |
-| [`05_monitoring.sql`](warehouse/05_monitoring.sql) | Load history, slowest statements and failures from Query Insights and `dq_logs` |
-
-**Quality gate.** `gold.load_gold` runs all loads and the checks in one transaction. `gold.validate_gold` checks one row per month and per quarter, keys on the first day of the period, referential integrity to `dim_date`, value ranges per column, that every indicator has data, volume and completeness. It also checks that each indicator's latest period is recent enough for its publishing schedule (one month behind for the key interest rate and exchange rates, two for inflation, three for unemployment, house prices and wages, two quarters for GDP). A source that stops publishing shows up here, because its old rows pass the other checks. A stale indicator is logged as `WARNING` in `gold.dq_logs` but doesn't roll back the load, so the indicators that did update still reach the report. If any other check fails, the transaction rolls back, the failure is logged to `gold.dq_logs` and the error is re-thrown so the pipeline fails. This matters with Direct Lake: the model picks up committed data automatically, so bad rows must never be committed.
-
-**Fabric Warehouse notes.** Text is `varchar` (UTF-8), timestamps `datetime2(6)`, keys `NOT ENFORCED` (integrity is checked in the gate), and the date spine uses a cross join instead of a recursive CTE.
-
-### Star schema
 
 ```mermaid
 erDiagram
@@ -193,27 +126,19 @@ erDiagram
     dim_date ||--o{ fact_gdp_quarterly : date_key
 ```
 
-Designed after Kimball's dimensional modelling rules:
+There is one fact table per grain, so quarterly GDP is never placed on a monthly row. Both share `dim_date` and join on the first day of their period. Percentages are stored as percentage points (9.25 = 9.25%), and a NULL means that the source has no value for that month.
 
-| Rule | How it's applied |
-|---|---|
-| One grain per fact table | Monthly indicators and quarterly GDP are separate periodic snapshots, so GDP is never placed on a monthly row |
-| Dense facts as columns | Each indicator has a value in every period it covers, so each is a column named with its unit (`_pct`, `isk_per_`, `_index`) rather than rows in a generic value column |
-| Conformed date dimension | One day-grain `dim_date` serves both facts and is the model's date table; facts join on the first day of their month or quarter |
-| Only real dimensions | Source and units belong to the indicator, not to each row, so they're documented on the columns and measures instead of in single-row dimensions |
-| Non-additive facts | Rates and indexes are averaged over time, never summed; peaks and lows use `MAX` and `MIN` |
+**Quality gate.** The load and its checks run in one transaction. The checks cover duplicates, keys, value ranges, missing indicators and completeness. If one fails, everything rolls back and Gold keeps the last good data. An indicator that has stopped updating is logged as `WARNING` in `gold.dq_logs`, but doesn't stop the others.
 
-Percentages are stored as percentage points (9.25 = 9.25%). A NULL means the source hasn't published that month yet, or the series starts later (unemployment from 2003).
+**Security.** [`04_security.sql`](warehouse/04_security.sql) creates two roles: `gold_reader` can only read the star schema, and `gold_loader` can only run the load. The Direct Lake model reads the Delta files directly and doesn't apply these roles, so access to the model and report is controlled with workspace roles and model permissions.
 
 ---
 
 ## Semantic Model
 
-`sm_iceland_economy` is a Direct Lake on OneLake model on the three `gold` tables with 39 measures, built on three rules:
+![Semantic model](assets/semantic_model.png)
 
-- **Star schema** with many-to-one, single-direction relationships from each fact to `dim_date`, which is marked as the date table.
-- **Explicit measures only.** Fact columns and keys are hidden, so reports use the measures and their formats.
-- **Defined in code.** [`measures_1_base.tmdl`](semantic_model/measures_1_base.tmdl) and [`measures_2_derived.tmdl`](semantic_model/measures_2_derived.tmdl) are TMDL scripts that create every measure with its format string, display folder and description (two steps, because derived measures reference the base measures); [`field_parameter.tmdl`](semantic_model/field_parameter.tmdl) adds the indicator chooser; [`relationships.tmdl`](semantic_model/relationships.tmdl) adds the relationships if the model didn't detect them.
+A Direct Lake on OneLake model with single-direction relationships from `dim_date` to each fact table. Fact columns are hidden, so reports use only the measures, which are defined in [`semantic_model/`](semantic_model).
 
 | Folder | Measures | Definition |
 |---|---|---|
@@ -224,13 +149,7 @@ Percentages are stored as percentage points (9.25 = 9.25%). A NULL means the sou
 | Latest | `… (Year Earlier)` | The value one year before the latest period, as text with its month or quarter, for example `Dec 2025: 4.5%` |
 | Period Comparison | `Peak Inflation`, `Peak Key Interest Rate`, `Peak Unemployment Rate`, `Peak ISK/EUR`, `Lowest GDP Growth` | Highest or lowest value in the selected period |
 
-The field parameter `Indicator` switches the measure in the chart on the Explore data page, and its measure `Selected Indicator` is the chart's title.
-
-![Semantic model](assets/semantic_model.png)
-
-**Security note.** The SQL roles in [`04_security.sql`](warehouse/04_security.sql) protect the warehouse. A Direct Lake on OneLake model reads the Delta files directly and does not apply them, so access to the model and report is controlled with workspace roles and model permissions.
-
-The roles were applied to the warehouse and the grants checked with the script's permissions query: `gold_reader` has `SELECT` on the `gold` schema with `DENY` on `gold.dq_logs`, and `gold_loader` can execute `gold.load_gold`. Access with a non-admin test user was not tested.
+`Indicator` is a field parameter that switches the measure in the chart on the Explore data page. It holds no data, so it isn't connected to the other tables.
 
 ---
 
@@ -238,44 +157,15 @@ The roles were applied to the warehouse and the grants checked with the script's
 
 | Decision | Why |
 |---|---|
-| Bronze and Silver in a lakehouse, Gold in a warehouse | Spark suits API ingestion and Delta merges; T-SQL suits a governed star schema with transactions, and the warehouse reads Silver in place |
-| Direct Lake on OneLake, not Import or DirectQuery | No refresh step and no DirectQuery fallback: the model reads committed Gold data, so the quality gate decides what reports show |
-| Quality check in each Silver notebook | Bad rows or a missing source series fail the notebook, so the load stops before Gold, and every run leaves a row in `silver.dq_logs` |
-| Quality gate with rollback in `gold.load_gold` | With Direct Lake a bad commit is visible immediately, so checks run inside the load transaction and a failure leaves Gold unchanged |
-| Day-grain `dim_date` for monthly and quarterly facts | One conformed date table keeps time intelligence and the period filter simple; facts join on the first day of their period |
-| One fact table per grain | GDP is quarterly and the other indicators are monthly, so GDP is not repeated on monthly rows |
-| Append each load to Bronze, deduplicate in Silver | Sources revise published values; keeping every load and taking the latest version in Silver picks up revisions and leaves a history of what each source published |
-| One workspace and one lakehouse with schemas | Three-part names in the warehouse work within a workspace, and notebooks in one pipeline session need the same default lakehouse |
-| Measures in TMDL scripts in Git | The model's logic is reviewable and can be re-applied; fact columns are hidden so reports use the measures |
+| Bronze and Silver in a lakehouse, Gold in a warehouse | Spark suits API ingestion and T-SQL suits a star schema with transactions. This is Microsoft's [Pattern 2](https://learn.microsoft.com/fabric/onelake/onelake-medallion-lakehouse-architecture#deployment-model) |
+| Direct Lake, not Import or DirectQuery | No refresh step: the model reads committed Gold data |
+| Checks inside the load transaction | Direct Lake shows committed data right away, so bad rows must never be committed |
+| Every load is kept in Bronze | Sources revise published values, and this keeps a history of what they published |
+| One workspace | The warehouse can read Silver in place, and the notebooks can share a Spark session |
 
----
+**Checked by hand.** When the model was built, the loaded values for all eight indicators were compared with the sources, and the measures were compared with the Gold tables.
 
-## Data Validation
-
-Beyond the checks in the quality gate, the loaded values were compared by hand with the sources when the model was built:
-
-| Indicator | Checked against |
-|---|---|
-| Inflation, latest month | Statistics Iceland's consumer price index release |
-| Key interest rate | The Monetary Policy Committee's latest statement |
-| Unemployment rate | Statistics Iceland's PX-Web table for the Labour Force Survey |
-| ISK/EUR and ISK/USD | The Central Bank's published daily rates (the Silver table holds the daily rates; Gold stores their monthly average) |
-| Wage index | The month-on-month and annual changes in Statistics Iceland's release |
-| GDP growth, last four quarters | Statistics Iceland's PX-Web table THJ01601 (year-on-year change, total GDP) |
-| House price index, latest month | Statistics Iceland's PX-Web table VIS01106 (whole country) |
-
-At the same time, the latest-value measures were reconciled with the Gold tables: a DAX query and a T-SQL query returned the same latest value for all eight indicators.
-
-A manual check of Bronze found no unparseable dates and no empty values in the Central Bank, GDP or monthly Statistics Iceland data. Bronze holds every series in the three Central Bank groups it loads; Silver keeps the four the model uses.
-
----
-
-## Limitations and Next Steps
-
-- **No shrunken month dimension.** Month-level slicing uses `dim_date`; a `dim_month` would be the next modelling step.
-- **Model security.** Access to the model relies on workspace roles; row-level security is not configured.
-- **Silver check is basic.** The notebooks count rejected rows and missing source series, but the series names are listed both in the `MERGE` and in the check, rejected rows are counted and not stored (no quarantine), the check runs after the `MERGE`, every failure has the same severity, and the Spark transformations have no unit tests.
-- **Fixed date range.** `dim_date` ends on 2030-12-31, so `02_load_procedures.sql` needs a new end date before then.
+**Limitations.** There are no automated tests of the code, rejected rows are counted but not stored, the warehouse roles have not been tested with a separate user, and `dim_date` ends in 2030.
 
 ---
 
@@ -296,21 +186,6 @@ A manual check of Bronze found no unparseable dates and no empty values in the C
 ├── report/                             # Power BI report theme
 └── assets/                             # Screenshots
 ```
-
----
-
-## Naming
-
-Fabric items use a type prefix and snake_case; warehouse objects use medallion schemas and `dim_` / `fact_` tables.
-
-| Item | Name |
-|---|---|
-| Lakehouse (Bronze, Silver) | `lh_iceland_economy` |
-| Warehouse (Gold) | `wh_iceland_economy` |
-| Notebooks | `nb_bronze_*`, `nb_silver_*` |
-| Pipeline | `pl_load_iceland_economy` |
-| Semantic model | `sm_iceland_economy` |
-| Report | `rpt_iceland_economy` |
 
 ---
 
