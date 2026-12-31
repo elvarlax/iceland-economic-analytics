@@ -1,8 +1,8 @@
 # Iceland Economic Analytics
 
-A Microsoft Fabric project that loads eight economic indicators for Iceland from two public APIs, checks them, models them in a data warehouse, and shows them in a Power BI report.
+A Microsoft Fabric project that loads eight economic indicators for Iceland from two public APIs, checks them, models them in a data warehouse, and shows them in a Power BI report and a Fabric app.
 
-[Report](#report) · [Data](#data) · [Architecture](#architecture) · [Pipeline](#pipeline) · [Warehouse](#warehouse) · [Semantic model](#semantic-model) · [Design decisions](#design-decisions) · [How to run](#how-to-run)
+[Report](#report) · [Fabric app](#fabric-app) · [Data](#data) · [Architecture](#architecture) · [Pipeline](#pipeline) · [Warehouse](#warehouse) · [Semantic model](#semantic-model) · [Design decisions](#design-decisions) · [How to run](#how-to-run)
 
 ---
 
@@ -21,6 +21,26 @@ A Microsoft Fabric project that loads eight economic indicators for Iceland from
 **Explore data.** Pick any range of years and any of the eight indicators, and read the published values month by month.
 
 The report shows the data without commentary. Area charts start at zero, chart tooltips add the value one year earlier, and every chart, card, table and filter has alt text.
+
+---
+
+## Fabric App
+
+![Fabric app overview with eight indicator cards and four charts](assets/app_overview.png)
+
+**The report's three pages as a Fabric app.** Built with React, TypeScript and the Rayfin SDK, and hosted in Fabric with [Fabric Apps](https://learn.microsoft.com/fabric/apps/overview). It queries the same semantic model as the report, so both use the same measures.
+
+<p align="center">
+  <img src="assets/app_comparison.png" width="47%" alt="Period Comparison page with a table of peaks and two charts">
+  <img src="assets/app_explore.png" width="35.5%" alt="Explore Data page with a year range, an indicator picker, a chart and a monthly table">
+  <img src="assets/app_phone.png" width="13.5%" alt="Overview page on a phone">
+</p>
+
+**Period comparison, explore data and the phone layout.**
+
+- **Interactive.** Choosing an analysis period or a range of years filters the values shown.
+- **No substitute values.** If a query fails, the app shows the error instead of a number.
+- **Private.** Users sign in with Fabric, so there is no link to the app or its code here.
 
 ---
 
@@ -59,6 +79,7 @@ flowchart LR
     Q -- "pass · commit" --> SM["Direct Lake<br/>semantic model"]
     Q -. "fail · rollback" .-> F2["Gold unchanged"]
     SM --> R["Power BI report"]
+    SM --> A["Fabric app"]
 
     classDef bronze fill:#f4e3d3,stroke:#b87333,color:#333
     classDef silver fill:#e6e9ee,stroke:#7a8594,color:#333
@@ -68,7 +89,7 @@ flowchart LR
     class B bronze
     class S,C silver
     class G,Q gold
-    class SM,R consume
+    class SM,R,A consume
     class F1,F2 fail
 ```
 
